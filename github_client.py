@@ -6,7 +6,7 @@ import asyncio
 import logging
 import os
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -181,7 +181,7 @@ class UpdateIssueInput(BaseModel):
         return _clean_optional_str_list(v)
 
     @model_validator(mode="after")
-    def validate_update_combination(self) -> "UpdateIssueInput":
+    def validate_update_combination(self) -> UpdateIssueInput:
         if self.labels is not None and (
             self.add_labels is not None or self.remove_labels is not None
         ):
@@ -289,22 +289,29 @@ def _format_reset_time(reset_epoch: str | None) -> str:
     """Convert GitHub's X-RateLimit-Reset epoch header into a readable UTC timestamp."""
     if not reset_epoch or not reset_epoch.isdigit():
         return "unknown reset time"
-    dt = datetime.fromtimestamp(int(reset_epoch), tz=timezone.utc)
+    dt = datetime.fromtimestamp(int(reset_epoch), tz=UTC)
     return dt.strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
 class GitHubClient:
     """Async GitHub REST API client using Personal Access Token authentication."""
 
-    def __init__(self, token: str | None = None, timeout: float = 20.0) -> None:
+    def __init__(
+        self,
+        token: str | None = None,
+        timeout: float = 20.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self._token = token.strip() if token else load_github_token()
         self._timeout = timeout
+        self._transport = transport
         self._client: httpx.AsyncClient | None = None
 
-    async def __aenter__(self) -> "GitHubClient":
+    async def __aenter__(self) -> GitHubClient:
         self._client = httpx.AsyncClient(
             base_url=GITHUB_API_BASE,
             timeout=self._timeout,
+            transport=self._transport,
             headers={
                 "Authorization": f"Bearer {self._token}",
                 "Accept": "application/vnd.github+json",
